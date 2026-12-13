@@ -8,15 +8,24 @@ import {
 } from '@phosphor-icons/react';
 import { formatIsoDateDisplay, formatMonthLabel } from '../domain/date.ts';
 import { formatVnd } from '../domain/money.ts';
-import type { Account, Category, FinancialSummary, Transaction } from '../domain/types.ts';
+import type {
+  Account,
+  Category,
+  FinancialSummary,
+  Transaction,
+  TransactionFilter,
+} from '../domain/types.ts';
 import { EmptyState } from './EmptyState.tsx';
+import { TransactionFilterBar } from './TransactionFilterBar.tsx';
 
 interface OverviewPageProps {
-  selectedMonth: string;
+  filter: TransactionFilter;
+  onChangeFilter: (next: TransactionFilter) => void;
+  onResetFilter: () => void;
   availableMonths: string[];
-  onSelectMonth: (month: string) => void;
   summary: FinancialSummary;
   transactions: Transaction[];
+  allTransactionsCount: number;
   categories: Category[];
   accounts: Account[];
   isDemoMode: boolean;
@@ -26,11 +35,13 @@ interface OverviewPageProps {
 }
 
 export function OverviewPage({
-  selectedMonth,
+  filter,
+  onChangeFilter,
+  onResetFilter,
   availableMonths,
-  onSelectMonth,
   summary,
   transactions,
+  allTransactionsCount,
   categories,
   accounts,
   isDemoMode,
@@ -45,7 +56,7 @@ export function OverviewPage({
 
   return (
     <section aria-labelledby="overview-heading" className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 id="overview-heading" className="text-2xl font-semibold tracking-tight text-[#1A1D1F]">
             Tổng quan thu chi
@@ -53,45 +64,46 @@ export function OverviewPage({
           <p className="mt-1 text-sm text-[#5C6166]">
             {isDemoMode
               ? 'Đang xem 30 giao dịch mẫu trải đều trong 3 tháng (bao gồm hoàn tiền dưới dạng thu).'
-              : 'Tổng hợp dòng tiền từ dữ liệu lưu cục bộ trên trình duyệt của bạn.'}
+              : 'Số liệu được tính trực tiếp theo phạm vi lọc từ dữ liệu IndexedDB cục bộ.'}
           </p>
         </div>
-
-        <div className="flex flex-col gap-1.5 sm:min-w-[220px]">
-          <label htmlFor="overview-month-select" className="text-xs font-medium text-[#5C6166]">
-            Kỳ báo cáo
-          </label>
-          <select
-            id="overview-month-select"
-            value={selectedMonth}
-            onChange={(e) => onSelectMonth(e.target.value)}
-            className="min-h-[40px] rounded-lg border border-[#D6D3CB] bg-white px-3 py-2 text-sm font-medium text-[#1A1D1F]"
-          >
-            {availableMonths.length === 0 ? (
-              <option value="all">Chưa có dữ liệu</option>
-            ) : (
-              <>
-                {availableMonths.map((month) => (
-                  <option key={month} value={month}>
-                    {formatMonthLabel(month)}
-                  </option>
-                ))}
-                <option value="all">Tất cả ({availableMonths.length} tháng)</option>
-              </>
-            )}
-          </select>
-        </div>
       </div>
+
+      {allTransactionsCount > 0 && (
+        <TransactionFilterBar
+          filter={filter}
+          onChange={onChangeFilter}
+          onReset={onResetFilter}
+          availableMonths={availableMonths}
+          accounts={accounts}
+          categories={categories}
+          monthSelectId="overview-month-select"
+        />
+      )}
 
       {!hasTransactions ? (
         <EmptyState
           icon={<Tray size={24} />}
-          title="Chưa có giao dịch nào để thống kê"
-          description="Sổ chi tiêu cục bộ đang trống. Bạn có thể nhập file CSV sao kê ngân hàng hoặc bật dữ liệu mẫu để khám phá bảng tổng quan."
-          actionLabel="Đi tới Nhập CSV"
-          onAction={onGoImport}
-          secondaryLabel={!isDemoMode && onToggleDemo ? 'Xem dữ liệu mẫu (Demo)' : undefined}
-          onSecondaryAction={!isDemoMode ? onToggleDemo : undefined}
+          title={
+            allTransactionsCount === 0
+              ? 'Chưa có giao dịch nào để thống kê'
+              : 'Không có giao dịch khớp bộ lọc'
+          }
+          description={
+            allTransactionsCount === 0
+              ? 'Sổ chi tiêu cục bộ đang trống. Bạn có thể nhập file CSV sao kê ngân hàng hoặc bật dữ liệu mẫu để khám phá bảng tổng quan.'
+              : 'Hãy thử nới lỏng điều kiện tìm kiếm, khoảng ngày hoặc danh mục.'
+          }
+          actionLabel={allTransactionsCount === 0 ? 'Đi tới Nhập CSV' : 'Xóa bộ lọc'}
+          onAction={allTransactionsCount === 0 ? onGoImport : onResetFilter}
+          secondaryLabel={
+            allTransactionsCount === 0 && !isDemoMode && onToggleDemo
+              ? 'Xem dữ liệu mẫu (Demo)'
+              : undefined
+          }
+          onSecondaryAction={
+            allTransactionsCount === 0 && !isDemoMode ? onToggleDemo : undefined
+          }
         />
       ) : (
         <>
@@ -149,7 +161,7 @@ export function OverviewPage({
                 {formatVnd(summary.netAmount, { showPlusSign: summary.netAmount > 0 })}
               </p>
               <p className="mt-1 text-xs text-[#787D82]">
-                Tổng cộng {summary.transactionCount} giao dịch trong kỳ
+                Tổng cộng {summary.transactionCount} giao dịch trong phạm vi lọc
               </p>
             </article>
           </div>
@@ -164,7 +176,7 @@ export function OverviewPage({
                       Chi tiêu theo danh mục
                     </h2>
                     <p className="text-xs text-[#787D82]">
-                      {formatMonthLabel(selectedMonth)} · Đơn vị VND
+                      {formatMonthLabel(filter.month ?? 'all')} · Đơn vị VND
                     </p>
                   </div>
                 </div>
@@ -175,7 +187,7 @@ export function OverviewPage({
 
               {summary.totalExpense === 0 ? (
                 <div className="py-10 text-center text-sm text-[#5C6166]" data-testid="zero-expense-state">
-                  Không có khoản chi nào trong kỳ đang chọn (Tổng chi = 0 VND).
+                  Không có khoản chi nào trong phạm vi lọc đang chọn (Tổng chi = 0 VND).
                 </div>
               ) : (
                 <ul className="mt-4 space-y-4" aria-label="Biểu đồ chi theo danh mục">
@@ -187,13 +199,13 @@ export function OverviewPage({
                     return (
                       <li key={item.categoryId ?? 'uncategorized'} className="space-y-1.5">
                         <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex min-w-0 items-center gap-2">
                             <span
                               className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
                               style={{ backgroundColor: item.color }}
                               aria-hidden="true"
                             />
-                            <span className="font-medium text-[#1A1D1F] truncate">
+                            <span className="truncate font-medium text-[#1A1D1F]">
                               {item.categoryName}
                             </span>
                             <span className="text-xs text-[#787D82]">
@@ -227,15 +239,15 @@ export function OverviewPage({
               )}
             </div>
 
-            <div className="rounded-xl border border-[#E4E2DC] bg-white p-5 lg:col-span-5 flex flex-col justify-between">
+            <div className="flex flex-col justify-between rounded-xl border border-[#E4E2DC] bg-white p-5 lg:col-span-5">
               <div>
                 <div className="flex items-center justify-between border-b border-[#EFECE6] pb-4">
                   <div>
                     <h2 className="text-base font-semibold text-[#1A1D1F]">
-                      Giao dịch gần nhất trong kỳ
+                      Giao dịch gần nhất trong phạm vi
                     </h2>
                     <p className="text-xs text-[#787D82]">
-                      Hiển thị tối đa 5 mục mới nhất
+                      Hiển thị tối đa 5 mục
                     </p>
                   </div>
                   <button

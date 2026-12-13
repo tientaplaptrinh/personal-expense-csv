@@ -47,7 +47,7 @@ test.describe('Phase 1 — Dashboard mẫu & Responsive', () => {
     // Keyboard navigation between tabs
     await page.getByRole('button', { name: 'Giao dịch' }).focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Danh sách giao dịch' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Giao dịch & Phân loại' })).toBeVisible();
     await expect(
       page.getByRole('cell', { name: 'Lương tháng 10 - Công ty Minh Tâm' })
     ).toBeVisible();
@@ -76,7 +76,7 @@ test.describe('Phase 1 — Dashboard mẫu & Responsive', () => {
     });
 
     await page.getByRole('button', { name: 'Giao dịch' }).click();
-    await expect(page.getByRole('heading', { name: 'Danh sách giao dịch' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Giao dịch & Phân loại' })).toBeVisible();
     const mobileTxOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth
     );

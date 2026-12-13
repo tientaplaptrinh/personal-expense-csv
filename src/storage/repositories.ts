@@ -6,6 +6,11 @@ import {
   type DeduplicationPlan,
   type DuplicateResolutionAction,
 } from '../domain/dedup/fingerprint.ts';
+import {
+  matchTransactionByRules,
+  previewRetroactiveRules,
+  sortRulesByPriority,
+} from '../domain/rules/classifier.ts';
 import type {
   Account,
   Category,
@@ -87,32 +92,6 @@ export interface CommitImportResult {
 
 const inFlightCommits = new Set<string>();
 
-/**
- * Matches a single transaction against enabled rules in ascending priority order.
- * Kept pure/inline-compatible here and will be expanded with UI rule management in Phase 4.
- */
-export function matchRuleForDescription(
-  description: string,
-  rules: readonly ClassificationRule[]
-): string | null {
-  const sorted = [...rules].filter((r) => r.enabled).sort((a, b) => a.priority - b.priority);
-  for (const rule of sorted) {
-    const haystack = rule.caseSensitive ? description : description.toLowerCase();
-    const needle = rule.caseSensitive ? rule.pattern : rule.pattern.toLowerCase();
-    if (!needle) continue;
-    if (rule.matchType === 'exact' && haystack.trim() === needle.trim()) {
-      return rule.categoryId;
-    }
-    if (rule.matchType === 'startsWith' && haystack.trimStart().startsWith(needle)) {
-      return rule.categoryId;
-    }
-    if (rule.matchType === 'contains' && haystack.includes(needle)) {
-      return rule.categoryId;
-    }
-  }
-  return null;
-}
-
 export async function commitImportBatch(
   input: CommitImportInput,
   database: SoChiTieuDatabase = db
@@ -187,7 +166,8 @@ export async function commitImportBatch(
 
         const transactionsToInsert: Transaction[] = rowsToSave.map((row) => {
           const normDesc = normalizeDescription(row.description);
-          const matchedCategoryId = matchRuleForDescription(row.description, rules);
+          const match = matchTransactionByRules(row.description, rules);
+          const matchedCategoryId = match ? match.categoryId : null;
           return {
             id: generateId('tx'),
             accountId: input.accountId,
@@ -297,4 +277,126 @@ export async function bulkUpdateTransactionsCategory(
 export async function listCategories(database: SoChiTieuDatabase = db): Promise<Category[]> {
   await ensureDefaultCategories(database);
   return database.categories.toArray();
+}
+
+export async function createCategory(
+  input: { name: string; color?: string; kind?: 'expense' | 'income' | 'both' },
+  database: SoChiTieuDatabase = db
+): Promise<Category> {
+  const name = input.name.trim();
+  if (!name) {
+    throw new Error('Tên danh mục không được để trống');
+  }
+  await ensureDefaultCategories(database);
+  const category: Category = {
+    id: generateId('cat'),
+    name,
+    color: input.color || '#4B5563',
+    kind: input.kind || 'expense',
+  };
+  await database.categories.add(category);
+  return category;
+}
+
+export async function createRule(
+  input: {
+    name?: string;
+    pattern: string;
+    matchType: ClassificationRule['matchType'];
+    caseSensitive?: boolean;
+    categoryId: string;
+    priority?: number;
+  },
+  database: SoChiTieuDatabase = db
+): Promise<ClassificationRule> {
+  const pattern = input.pattern.trim();
+  if (!pattern) {
+    throw new Error('Từ khóa quy tắc không được để trống');
+  }
+  if (!input.categoryId) {
+    throw new Error('Phải chọn danh mục áp dụng');
+  }
+
+  const existing = await database.rules.toArray();
+  const maxPriority = existing.reduce((max, r) => Math.max(max, r.priority), 0);
+
+  const rule: ClassificationRule = {
+    id: generateId('rule'),
+    name: input.name?.trim() || `Chứa "${pattern}"`,
+    pattern,
+    matchType: input.matchType,
+    caseSensitive: input.caseSensitive ?? false,
+    categoryId: input.categoryId,
+    priority: input.priority ?? maxPriority + 1,
+    enabled: true,
+    createdAt: new Date().toISOString(),
+  };
+
+  await database.rules.add(rule);
+  return rule;
+}
+
+export async function updateRule(
+  ruleId: string,
+  patch: Partial<Pick<ClassificationRule, 'name' | 'pattern' | 'matchType' | 'caseSensitive' | 'categoryId' | 'priority' | 'enabled'>>,
+  database: SoChiTieuDatabase = db
+): Promise<void> {
+  await database.rules.update(ruleId, patch);
+}
+
+export async function deleteRule(
+  ruleId: string,
+  database: SoChiTieuDatabase = db
+): Promise<void> {
+  await database.rules.delete(ruleId);
+}
+
+export async function moveRulePriority(
+  ruleId: string,
+  direction: 'up' | 'down',
+  database: SoChiTieuDatabase = db
+): Promise<void> {
+  await database.transaction('rw', database.rules, async () => {
+    const ordered = sortRulesByPriority(await database.rules.toArray());
+    const idx = ordered.findIndex((r) => r.id === ruleId);
+    if (idx === -1) return;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= ordered.length) return;
+
+    const copy = [...ordered];
+    const tmp = copy[idx];
+    copy[idx] = copy[swapIdx];
+    copy[swapIdx] = tmp;
+
+    for (let i = 0; i < copy.length; i++) {
+      await database.rules.update(copy[i].id, { priority: i + 1 });
+    }
+  });
+}
+
+export async function applyRulesRetroactively(
+  database: SoChiTieuDatabase = db
+): Promise<{ updatedCount: number; skippedManualCount: number }> {
+  return database.transaction('rw', [database.transactions, database.rules], async () => {
+    const [transactions, rules] = await Promise.all([
+      database.transactions.toArray(),
+      database.rules.toArray(),
+    ]);
+
+    const preview = previewRetroactiveRules(transactions, rules);
+    const now = new Date().toISOString();
+
+    for (const item of preview.affected) {
+      await database.transactions.update(item.transactionId, {
+        categoryId: item.newCategoryId,
+        categorySource: 'rule',
+        updatedAt: now,
+      });
+    }
+
+    return {
+      updatedCount: preview.affected.length,
+      skippedManualCount: preview.skippedManualCount,
+    };
+  });
 }
