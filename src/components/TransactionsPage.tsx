@@ -381,7 +381,7 @@ export function TransactionsPage({
                             <td className="font-mono-num whitespace-nowrap px-4 py-3 text-[#5C6166]">
                               {formatIsoDateDisplay(tx.date)}
                             </td>
-                            <td className="px-4 py-3 font-medium text-[#1A1D1F] whitespace-pre-line break-words">
+                            <td className="px-4 py-3 font-medium text-[#1A1D1F] whitespace-pre-line [overflow-wrap:anywhere]">
                               <div>{tx.description}</div>
                               {tx.referenceCode && (
                                 <div className="font-mono-num mt-0.5 text-xs font-normal text-[#787D82]">
@@ -449,7 +449,7 @@ export function TransactionsPage({
                     return (
                       <li
                         key={tx.id}
-                        className="space-y-2 rounded-xl border border-[#E4E2DC] bg-white p-4"
+                        className="min-w-0 space-y-2 rounded-xl border border-[#E4E2DC] bg-white p-4"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-2">
@@ -473,7 +473,7 @@ export function TransactionsPage({
                             {formatVnd(tx.amount, { showPlusSign: true })}
                           </span>
                         </div>
-                        <p className="whitespace-pre-line break-words text-sm font-medium text-[#1A1D1F]">
+                        <p className="whitespace-pre-line [overflow-wrap:anywhere] text-sm font-medium text-[#1A1D1F]">
                           {tx.description}
                         </p>
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[#5C6166]">

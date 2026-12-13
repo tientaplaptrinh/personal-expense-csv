@@ -18,6 +18,7 @@ test.describe('Phase 2 — Nạp CSV, ánh xạ cột và xem trước lỗi', (
 
     // 1. Mẫu A (BOM + CRLF + multiline + ambiguous date 03/04/2026)
     await fileInput.setInputFiles(samplePath('saoke-kieu-a.csv'));
+    await expect(page.getByText('Có UTF-8 BOM')).toBeVisible();
     await expect(page.getByTestId('preview-valid-count')).toContainText('Hợp lệ: 5');
     await expect(page.getByTestId('preview-error-count')).toContainText('Lỗi: 0');
     await expect(page.getByTestId('csv-ambiguity-banner')).toBeVisible();

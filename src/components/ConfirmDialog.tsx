@@ -25,18 +25,27 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (open) {
       previousFocusRef.current = document.activeElement as HTMLElement | null;
-      // Focus cancel button on open for safety on destructive dialogs
       requestAnimationFrame(() => {
         cancelBtnRef.current?.focus();
       });
     } else if (previousFocusRef.current) {
-      previousFocusRef.current.focus();
+      const target = previousFocusRef.current;
       previousFocusRef.current = null;
+      if (target.isConnected) {
+        target.focus();
+      } else {
+        const heading = document.querySelector<HTMLElement>('main h1');
+        if (heading) {
+          heading.setAttribute('tabindex', '-1');
+          heading.focus();
+        }
+      }
     }
   }, [open]);
 
@@ -46,6 +55,22 @@ export function ConfirmDialog({
       if (e.key === 'Escape' && !busy) {
         e.preventDefault();
         onCancel();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = [cancelBtnRef.current, confirmBtnRef.current].filter(
+          (el): el is HTMLButtonElement => Boolean(el && !el.disabled)
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -73,11 +98,11 @@ export function ConfirmDialog({
           >
             <Warning size={20} weight="bold" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 id="confirm-dialog-title" className="text-base font-semibold text-[#1A1D1F]">
               {title}
             </h2>
-            <p id="confirm-dialog-desc" className="mt-1.5 text-sm text-[#5C6166] whitespace-pre-line">
+            <p id="confirm-dialog-desc" className="mt-1.5 whitespace-pre-line text-sm text-[#5C6166] [overflow-wrap:anywhere]">
               {description}
             </p>
           </div>
@@ -94,6 +119,7 @@ export function ConfirmDialog({
             {cancelLabel}
           </button>
           <button
+            ref={confirmBtnRef}
             type="button"
             disabled={busy}
             onClick={onConfirm}

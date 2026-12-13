@@ -65,9 +65,11 @@ export function ImportCsvPage({
   const [newAccBank, setNewAccBank] = useState('');
   const [newAccMask, setNewAccMask] = useState('');
   const [accountError, setAccountError] = useState('');
+  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
 
   const [fileName, setFileName] = useState<string>('');
   const [rawText, setRawText] = useState<string | null>(null);
+  const [rawHadBom, setRawHadBom] = useState<boolean>(false);
   const [fileHash, setFileHash] = useState<string>('');
   const [delimiter, setDelimiter] = useState<CsvDelimiterOption>('auto');
   const [dateFormat, setDateFormat] = useState<DateFormatMode>('DMY');
@@ -176,12 +178,13 @@ export function ImportCsvPage({
 
   const activeMapping = analysis?.appliedMapping;
 
-  async function loadCsvContent(name: string, text: string) {
+  async function loadCsvContent(name: string, text: string, detectedRawBom = false) {
     setLoadError('');
     setCommitBanner(null);
     hashedForTextRef.current = null;
     setFileHash('');
     setFileName(name);
+    setRawHadBom(detectedRawBom || text.charCodeAt(0) === 0xfeff);
     setRawText(text);
     setDelimiter('auto');
     setCustomMapping(undefined);
@@ -191,8 +194,12 @@ export function ImportCsvPage({
   async function handleFileChange(file: File | undefined) {
     if (!file) return;
     try {
-      const text = await file.text();
-      await loadCsvContent(file.name, text);
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const hasUtf8Bom =
+        bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+      const text = new TextDecoder('utf-8').decode(bytes);
+      await loadCsvContent(file.name, text, hasUtf8Bom);
     } catch {
       setLoadError('Không thể đọc tệp đã chọn. Vui lòng kiểm tra quyền đọc tệp.');
     }
@@ -202,8 +209,12 @@ export function ImportCsvPage({
     try {
       const res = await fetch(samplePath);
       if (!res.ok) throw new Error('HTTP error');
-      const text = await res.text();
-      await loadCsvContent(sampleName, text);
+      const buffer = await res.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const hasUtf8Bom =
+        bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+      const text = new TextDecoder('utf-8').decode(bytes);
+      await loadCsvContent(sampleName, text, hasUtf8Bom);
     } catch {
       setLoadError(`Không tải được tệp mẫu ${sampleName}.`);
     }
@@ -233,7 +244,9 @@ export function ImportCsvPage({
 
   async function handleCreateAccount(e: React.FormEvent) {
     e.preventDefault();
+    if (isCreatingAccount) return;
     setAccountError('');
+    setIsCreatingAccount(true);
     try {
       const acc = await createAccount({
         name: newAccName,
@@ -247,6 +260,8 @@ export function ImportCsvPage({
       setShowCreateAccount(false);
     } catch (err) {
       setAccountError(err instanceof Error ? err.message : 'Không thể tạo tài khoản.');
+    } finally {
+      setIsCreatingAccount(false);
     }
   }
 
@@ -456,9 +471,10 @@ export function ImportCsvPage({
               <div className="flex flex-col gap-1">
                 <button
                   type="submit"
-                  className="min-h-[38px] cursor-pointer rounded-lg bg-[#17191C] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#2C3035]"
+                  disabled={isCreatingAccount}
+                  className="min-h-[38px] cursor-pointer rounded-lg bg-[#17191C] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#2C3035] disabled:opacity-50"
                 >
-                  Lưu tài khoản
+                  {isCreatingAccount ? 'Đang lưu...' : 'Lưu tài khoản'}
                 </button>
               </div>
               {accountError && (
@@ -579,7 +595,7 @@ export function ImportCsvPage({
                     </h2>
                     <p className="text-xs text-[#5C6166]">
                       Phát hiện {analysis.headers.length} cột, {analysis.totalDataRows} dòng dữ liệu
-                      {analysis.hadBom ? ' · Có UTF-8 BOM' : ' · UTF-8 không BOM'}
+                      {analysis.hadBom || rawHadBom ? ' · Có UTF-8 BOM' : ' · UTF-8 không BOM'}
                     </p>
                   </div>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E2DC] bg-[#F7F6F3] px-3 py-1 text-xs font-medium text-[#5C6166]">
