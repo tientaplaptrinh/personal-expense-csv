@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { ChartPieSlice, ListBullets, UploadSimple, Wallet } from '@phosphor-icons/react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { ChartPieSlice, Info, ListBullets, UploadSimple, Wallet } from '@phosphor-icons/react';
 import {
   DEFAULT_CATEGORIES,
   DEMO_ACCOUNTS,
@@ -10,20 +11,41 @@ import {
   filterTransactions,
   getAvailableMonths,
 } from './domain/reports/analytics.ts';
+import { db, ensureDefaultCategories } from './storage/db.ts';
 import { OverviewPage } from './components/OverviewPage.tsx';
 import { TransactionsPage } from './components/TransactionsPage.tsx';
-import { ImportPlaceholderPage } from './components/ImportPlaceholderPage.tsx';
+import { ImportCsvPage } from './components/ImportCsvPage.tsx';
 
 type TabKey = 'overview' | 'transactions' | 'import';
-type DataMode = 'demo' | 'local';
+type DataMode = 'local' | 'demo';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
-  const [dataMode, setDataMode] = useState<DataMode>('demo');
-  const [selectedMonth, setSelectedMonth] = useState<string>('2026-12');
+  const [dataMode, setDataMode] = useState<DataMode>('local');
+  const [selectedMonth, setSelectedMonth] = useState<string>('all');
 
-  const sourceTransactions = dataMode === 'demo' ? DEMO_TRANSACTIONS : [];
-  const sourceAccounts = dataMode === 'demo' ? DEMO_ACCOUNTS : [];
+  useEffect(() => {
+    void ensureDefaultCategories();
+  }, []);
+
+  const liveAccounts = useLiveQuery(() => db.accounts.orderBy('createdAt').toArray(), [], []);
+  const liveCategories = useLiveQuery(() => db.categories.toArray(), [], DEFAULT_CATEGORIES);
+  const liveTransactions = useLiveQuery(() => db.transactions.toArray(), [], []);
+  const liveImportBatches = useLiveQuery(
+    () => db.importBatches.orderBy('importedAt').reverse().toArray(),
+    [],
+    []
+  );
+
+  const isDemoMode = dataMode === 'demo';
+  const sourceTransactions = isDemoMode ? DEMO_TRANSACTIONS : liveTransactions;
+  const sourceAccounts = isDemoMode ? DEMO_ACCOUNTS : liveAccounts;
+  const sourceCategories = isDemoMode
+    ? DEFAULT_CATEGORIES
+    : liveCategories.length > 0
+      ? liveCategories
+      : DEFAULT_CATEGORIES;
+
   const availableMonths = useMemo(
     () => getAvailableMonths(sourceTransactions),
     [sourceTransactions]
@@ -31,11 +53,12 @@ export function App() {
 
   const effectiveMonth = useMemo(() => {
     if (availableMonths.length === 0) return 'all';
-    if (selectedMonth === 'all' || availableMonths.includes(selectedMonth)) {
+    if (selectedMonth === 'all') return isDemoMode ? availableMonths[0] : 'all';
+    if (availableMonths.includes(selectedMonth)) {
       return selectedMonth;
     }
     return availableMonths[0];
-  }, [availableMonths, selectedMonth]);
+  }, [availableMonths, selectedMonth, isDemoMode]);
 
   const filteredTransactions = useMemo(
     () =>
@@ -48,8 +71,8 @@ export function App() {
   );
 
   const summary = useMemo(
-    () => computeFinancialSummary(filteredTransactions, DEFAULT_CATEGORIES),
-    [filteredTransactions]
+    () => computeFinancialSummary(filteredTransactions, sourceCategories),
+    [filteredTransactions, sourceCategories]
   );
 
   return (
@@ -77,11 +100,14 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setDataMode((prev) => (prev === 'demo' ? 'local' : 'demo'))}
+              onClick={() => {
+                setDataMode((prev) => (prev === 'demo' ? 'local' : 'demo'));
+                setSelectedMonth('all');
+              }}
               className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D6D3CB] bg-[#F7F6F3] px-2.5 py-1.5 text-xs font-medium text-[#1A1D1F] hover:bg-[#ECEAE3] lg:hidden"
-              aria-pressed={dataMode === 'demo'}
+              aria-pressed={isDemoMode}
             >
-              {dataMode === 'demo' ? 'Demo (30 GD)' : 'Sổ trống'}
+              {isDemoMode ? 'Đang xem: Demo' : 'Chế độ: Sổ thật'}
             </button>
           </div>
 
@@ -131,32 +157,62 @@ export function App() {
             <div className="hidden items-center gap-1 rounded-lg border border-[#E4E2DC] bg-[#F7F6F3] p-1 lg:flex">
               <button
                 type="button"
-                onClick={() => setDataMode('demo')}
-                aria-pressed={dataMode === 'demo'}
+                onClick={() => {
+                  setDataMode('local');
+                  setSelectedMonth('all');
+                }}
+                aria-pressed={!isDemoMode}
                 className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  dataMode === 'demo'
-                    ? 'bg-white text-[#1A1D1F] border border-[#E4E2DC]'
+                  !isDemoMode
+                    ? 'border border-[#E4E2DC] bg-white text-[#1A1D1F]'
                     : 'text-[#5C6166] hover:text-[#1A1D1F]'
                 }`}
               >
-                Dữ liệu mẫu (30)
+                Sổ của tôi ({liveTransactions.length})
               </button>
               <button
                 type="button"
-                onClick={() => setDataMode('local')}
-                aria-pressed={dataMode === 'local'}
+                onClick={() => {
+                  setDataMode('demo');
+                  setSelectedMonth('2026-12');
+                }}
+                aria-pressed={isDemoMode}
                 className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  dataMode === 'local'
-                    ? 'bg-white text-[#1A1D1F] border border-[#E4E2DC]'
+                  isDemoMode
+                    ? 'border border-[#E4E2DC] bg-white text-[#1A1D1F]'
                     : 'text-[#5C6166] hover:text-[#1A1D1F]'
                 }`}
               >
-                Trạng thái trống
+                Chế độ Demo (30)
               </button>
             </div>
           </div>
         </div>
       </header>
+
+      {isDemoMode && (
+        <div
+          className="border-b border-[#E5D399] bg-[#FBF6E6] px-4 py-2.5 text-xs text-[#705100]"
+          data-testid="demo-mode-banner"
+        >
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 sm:px-2">
+            <span className="inline-flex items-center gap-1.5">
+              <Info size={15} weight="bold" />
+              <strong>Chế độ Demo riêng biệt:</strong> Dữ liệu mẫu (30 giao dịch) không trộn với dữ liệu bạn đã nhập trong IndexedDB.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setDataMode('local');
+                setSelectedMonth('all');
+              }}
+              className="cursor-pointer font-semibold underline underline-offset-4 hover:text-[#4D3700]"
+            >
+              Quay lại Sổ của tôi
+            </button>
+          </div>
+        </div>
+      )}
 
       <main id="main-content" className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {activeTab === 'overview' && (
@@ -166,12 +222,18 @@ export function App() {
             onSelectMonth={setSelectedMonth}
             summary={summary}
             transactions={filteredTransactions}
-            categories={DEFAULT_CATEGORIES}
+            categories={sourceCategories}
             accounts={sourceAccounts}
-            isDemoMode={dataMode === 'demo'}
-            onGoImport={() => setActiveTab('import')}
+            isDemoMode={isDemoMode}
+            onGoImport={() => {
+              if (isDemoMode) setDataMode('local');
+              setActiveTab('import');
+            }}
             onGoTransactions={() => setActiveTab('transactions')}
-            onToggleDemo={() => setDataMode('demo')}
+            onToggleDemo={() => {
+              setDataMode('demo');
+              setSelectedMonth('2026-12');
+            }}
           />
         )}
 
@@ -181,15 +243,35 @@ export function App() {
             availableMonths={availableMonths}
             onSelectMonth={setSelectedMonth}
             transactions={filteredTransactions}
-            categories={DEFAULT_CATEGORIES}
+            categories={sourceCategories}
             accounts={sourceAccounts}
-            isDemoMode={dataMode === 'demo'}
-            onGoImport={() => setActiveTab('import')}
-            onToggleDemo={() => setDataMode('demo')}
+            isDemoMode={isDemoMode}
+            onGoImport={() => {
+              if (isDemoMode) setDataMode('local');
+              setActiveTab('import');
+            }}
+            onToggleDemo={() => {
+              setDataMode('demo');
+              setSelectedMonth('2026-12');
+            }}
           />
         )}
 
-        {activeTab === 'import' && <ImportPlaceholderPage />}
+        {activeTab === 'import' && (
+          <ImportCsvPage
+            accounts={liveAccounts}
+            importBatches={liveImportBatches}
+            onImportCompleted={() => {
+              if (isDemoMode) setDataMode('local');
+              setSelectedMonth('all');
+            }}
+            onGoOverview={() => {
+              setDataMode('local');
+              setSelectedMonth('all');
+              setActiveTab('overview');
+            }}
+          />
+        )}
       </main>
     </div>
   );
