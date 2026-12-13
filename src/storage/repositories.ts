@@ -1,3 +1,8 @@
+import {
+  createBackupPayload,
+  type AppBackupPayload,
+  type BackupCounts,
+} from '../domain/backup/backup.ts';
 import type { NormalizedCsvRow } from '../domain/csv/parser.ts';
 import {
   analyzeDuplicates,
@@ -399,4 +404,82 @@ export async function applyRulesRetroactively(
       skippedManualCount: preview.skippedManualCount,
     };
   });
+}
+
+export async function exportBackupFromDb(
+  database: SoChiTieuDatabase = db
+): Promise<AppBackupPayload> {
+  await ensureDefaultCategories(database);
+  const [accounts, categories, transactions, importBatches, rules] = await Promise.all([
+    database.accounts.toArray(),
+    database.categories.toArray(),
+    database.transactions.toArray(),
+    database.importBatches.toArray(),
+    database.rules.toArray(),
+  ]);
+
+  return createBackupPayload({
+    accounts,
+    categories,
+    transactions,
+    importBatches,
+    rules,
+  });
+}
+
+export async function restoreBackupAtomically(
+  payload: AppBackupPayload,
+  database: SoChiTieuDatabase = db
+): Promise<BackupCounts> {
+  return database.transaction(
+    'rw',
+    [
+      database.accounts,
+      database.categories,
+      database.transactions,
+      database.importBatches,
+      database.rules,
+      database.metadata,
+    ],
+    async () => {
+      await database.transactions.clear();
+      await database.importBatches.clear();
+      await database.rules.clear();
+      await database.accounts.clear();
+      await database.categories.clear();
+
+      if (payload.data.categories.length > 0) {
+        await database.categories.bulkAdd(payload.data.categories);
+      }
+      if (payload.data.accounts.length > 0) {
+        await database.accounts.bulkAdd(payload.data.accounts);
+      }
+      if (payload.data.importBatches.length > 0) {
+        await database.importBatches.bulkAdd(payload.data.importBatches);
+      }
+      if (payload.data.rules.length > 0) {
+        await database.rules.bulkAdd(payload.data.rules);
+      }
+      if (payload.data.transactions.length > 0) {
+        await database.transactions.bulkAdd(payload.data.transactions);
+      }
+
+      await database.metadata.put({
+        key: 'lastRestore',
+        value: {
+          restoredAt: new Date().toISOString(),
+          sourceExportedAt: payload.exportedAt,
+          schemaVersion: payload.schemaVersion,
+        },
+      });
+
+      return {
+        accounts: payload.data.accounts.length,
+        categories: payload.data.categories.length,
+        transactions: payload.data.transactions.length,
+        importBatches: payload.data.importBatches.length,
+        rules: payload.data.rules.length,
+      };
+    }
+  );
 }

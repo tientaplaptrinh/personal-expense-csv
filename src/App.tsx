@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ChartPieSlice, Info, ListBullets, UploadSimple, Wallet } from '@phosphor-icons/react';
+import {
+  ChartPieSlice,
+  Database,
+  Info,
+  ListBullets,
+  UploadSimple,
+  Wallet,
+} from '@phosphor-icons/react';
 import {
   DEFAULT_CATEGORIES,
   DEMO_ACCOUNTS,
@@ -16,8 +23,9 @@ import { db, ensureDefaultCategories } from './storage/db.ts';
 import { OverviewPage } from './components/OverviewPage.tsx';
 import { TransactionsPage } from './components/TransactionsPage.tsx';
 import { ImportCsvPage } from './components/ImportCsvPage.tsx';
+import { BackupRestorePage } from './components/BackupRestorePage.tsx';
 
-type TabKey = 'overview' | 'transactions' | 'import';
+type TabKey = 'overview' | 'transactions' | 'import' | 'backup';
 type DataMode = 'local' | 'demo';
 
 const DEFAULT_FILTER: TransactionFilter = {
@@ -127,7 +135,7 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <nav aria-label="Điều hướng chính" className="flex items-center gap-1 sm:gap-1.5">
+            <nav aria-label="Điều hướng chính" className="flex flex-wrap items-center gap-1 sm:gap-1.5">
               <button
                 type="button"
                 onClick={() => setActiveTab('overview')}
@@ -166,6 +174,19 @@ export function App() {
               >
                 <UploadSimple size={16} className="shrink-0" />
                 Nhập CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('backup')}
+                aria-current={activeTab === 'backup' ? 'page' : undefined}
+                className={`inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-medium transition-colors sm:gap-2 sm:px-3.5 sm:text-sm ${
+                  activeTab === 'backup'
+                    ? 'bg-[#17191C] text-white'
+                    : 'text-[#5C6166] hover:bg-[#F1F0EC] hover:text-[#1A1D1F]'
+                }`}
+              >
+                <Database size={16} className="shrink-0" />
+                Sao lưu
               </button>
             </nav>
 
@@ -278,6 +299,22 @@ export function App() {
               setDataMode('local');
               setFilter(DEFAULT_FILTER);
               setActiveTab('overview');
+            }}
+          />
+        )}
+
+        {activeTab === 'backup' && (
+          <BackupRestorePage
+            currentCounts={{
+              accounts: liveAccounts.length,
+              categories: liveCategories.length,
+              transactions: liveTransactions.length,
+              importBatches: liveImportBatches.length,
+              rules: liveRules.length,
+            }}
+            onRestored={() => {
+              setDataMode('local');
+              setFilter(DEFAULT_FILTER);
             }}
           />
         )}

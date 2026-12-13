@@ -7,6 +7,17 @@ import type {
   Transaction,
 } from '../domain/types.ts';
 import { DEFAULT_CATEGORIES } from '../demo/fixtures.ts';
+import {
+  buildTransactionFingerprint,
+  normalizeDescription,
+} from '../domain/dedup/fingerprint.ts';
+
+export const CURRENT_DB_SCHEMA_VERSION = 2;
+
+export interface SchemaMetadataRecord {
+  key: string;
+  value: unknown;
+}
 
 export class SoChiTieuDatabase extends Dexie {
   accounts!: Table<Account, string>;
@@ -14,9 +25,11 @@ export class SoChiTieuDatabase extends Dexie {
   transactions!: Table<Transaction, string>;
   importBatches!: Table<ImportBatch, string>;
   rules!: Table<ClassificationRule, string>;
+  metadata!: Table<SchemaMetadataRecord, string>;
 
   constructor(name = 'SoChiTieuDB') {
     super(name);
+
     this.version(1).stores({
       accounts: 'id, name, createdAt',
       categories: 'id, name, kind',
@@ -25,6 +38,48 @@ export class SoChiTieuDatabase extends Dexie {
       importBatches: 'id, accountId, fileHash, importedAt, [accountId+fileHash]',
       rules: 'id, priority, enabled, categoryId',
     });
+
+    this.version(2)
+      .stores({
+        accounts: 'id, name, createdAt',
+        categories: 'id, name, kind',
+        transactions:
+          'id, accountId, date, categoryId, importBatchId, referenceCode, fingerprint, [accountId+referenceCode], [accountId+fingerprint], [accountId+date], [categorySource+date]',
+        importBatches: 'id, accountId, fileHash, importedAt, [accountId+fileHash]',
+        rules: 'id, priority, enabled, categoryId',
+        metadata: 'key',
+      })
+      .upgrade(async (tx) => {
+        const now = new Date().toISOString();
+        await tx
+          .table('transactions')
+          .toCollection()
+          .modify((record: Transaction) => {
+            // Preserve existing categoryId, categorySource (including 'manual'), and importBatchId
+            if (!record.normalizedDescription && record.description) {
+              record.normalizedDescription = normalizeDescription(record.description);
+            }
+            if (!record.fingerprint && record.accountId && record.date) {
+              record.fingerprint = buildTransactionFingerprint(
+                record.accountId,
+                record.date,
+                record.amount,
+                record.normalizedDescription || normalizeDescription(record.description || '')
+              );
+            }
+            if (!record.categorySource) {
+              record.categorySource = record.categoryId ? 'default' : 'uncategorized';
+            }
+            if (!record.updatedAt) {
+              record.updatedAt = record.createdAt || now;
+            }
+          });
+
+        await tx.table('metadata').put({
+          key: 'schemaInfo',
+          value: { version: CURRENT_DB_SCHEMA_VERSION, upgradedAt: now },
+        });
+      });
   }
 }
 
