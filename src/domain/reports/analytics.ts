@@ -12,11 +12,12 @@ export const UNCATEGORIZED_COLOR = '#9CA3AF';
 
 export function getAvailableMonths(transactions: readonly Transaction[]): string[] {
   const set = new Set<string>();
-  for (const tx of transactions) {
-    const m = getMonthKey(tx.date);
+  for (let i = 0; i < transactions.length; i++) {
+    const d = transactions[i].date;
+    const m = d.length >= 7 ? d.slice(0, 7) : getMonthKey(d);
     if (m) set.add(m);
   }
-  return Array.from(set).sort((a, b) => b.localeCompare(a));
+  return Array.from(set).sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
 }
 
 export function filterTransactions(
@@ -31,39 +32,48 @@ export function filterTransactions(
   const categoryId = filter.categoryId && filter.categoryId !== 'all' ? filter.categoryId : undefined;
   const direction = filter.direction && filter.direction !== 'all' ? filter.direction : undefined;
 
-  const filtered = transactions.filter((tx) => {
-    if (month && getMonthKey(tx.date) !== month) return false;
-    if (dateFrom && tx.date < dateFrom) return false;
-    if (dateTo && tx.date > dateTo) return false;
-    if (accountId && tx.accountId !== accountId) return false;
+  const filtered: Transaction[] = [];
+  for (let i = 0; i < transactions.length; i++) {
+    const tx = transactions[i];
+    if (month && tx.date.slice(0, 7) !== month) continue;
+    if (dateFrom && tx.date < dateFrom) continue;
+    if (dateTo && tx.date > dateTo) continue;
+    if (accountId && tx.accountId !== accountId) continue;
     if (categoryId === 'uncategorized') {
-      if (tx.categoryId !== null) return false;
+      if (tx.categoryId !== null) continue;
     } else if (categoryId && tx.categoryId !== categoryId) {
-      return false;
+      continue;
     }
-    if (direction === 'income' && tx.amount <= 0) return false;
-    if (direction === 'expense' && tx.amount >= 0) return false;
+    if (direction === 'income' && tx.amount <= 0) continue;
+    if (direction === 'expense' && tx.amount >= 0) continue;
     if (query) {
-      const descMatch = tx.description.toLowerCase().includes(query);
-      const refMatch = tx.referenceCode?.toLowerCase().includes(query) ?? false;
-      if (!descMatch && !refMatch) return false;
+      const descMatch = tx.normalizedDescription.includes(query);
+      const refMatch = tx.referenceCode ? tx.referenceCode.toLowerCase().includes(query) : false;
+      if (!descMatch && !refMatch) continue;
     }
-    return true;
-  });
+    filtered.push(tx);
+  }
 
   const sortBy = filter.sortBy ?? 'date';
   const sortOrder = filter.sortOrder ?? 'desc';
   const dirFactor = sortOrder === 'asc' ? 1 : -1;
 
-  return [...filtered].sort((a, b) => {
+  filtered.sort((a, b) => {
     if (sortBy === 'amount') {
       if (a.amount !== b.amount) return (a.amount - b.amount) * dirFactor;
-      return b.date.localeCompare(a.date);
+      if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+      return 0;
     }
-    const dateCmp = a.date.localeCompare(b.date) * dirFactor;
-    if (dateCmp !== 0) return dateCmp;
-    return a.id.localeCompare(b.id) * dirFactor;
+    if (a.date !== b.date) {
+      return (a.date < b.date ? -1 : 1) * dirFactor;
+    }
+    if (a.id !== b.id) {
+      return (a.id < b.id ? -1 : 1) * dirFactor;
+    }
+    return 0;
   });
+
+  return filtered;
 }
 
 export function computeFinancialSummary(
@@ -82,12 +92,13 @@ export function computeFinancialSummary(
 
   const expenseByCategory = new Map<string, { categoryId: string | null; amount: number; count: number }>();
 
-  for (const tx of transactions) {
+  for (let i = 0; i < transactions.length; i++) {
+    const tx = transactions[i];
     if (tx.amount > 0) {
       totalIncome += tx.amount;
       incomeCount += 1;
     } else if (tx.amount < 0) {
-      const absAmount = Math.abs(tx.amount);
+      const absAmount = -tx.amount;
       totalExpense += absAmount;
       expenseCount += 1;
 

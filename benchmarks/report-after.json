@@ -1,0 +1,100 @@
+{
+  "label": "after",
+  "timestamp": "2026-12-13T04:59:05.166Z",
+  "environment": {
+    "os": "win32 10.0.22000 (x64)",
+    "cpu": "AMD Ryzen 5 5500U with Radeon Graphics          (12 cores)",
+    "totalMemGb": 15.4,
+    "nodeVersion": "v26.13.0",
+    "browserVersion": "159.0.8154.6"
+  },
+  "results": {
+    "1000": {
+      "validCount": 980,
+      "errorCount": 20,
+      "netAmount": 2722763000,
+      "trials": [
+        {
+          "previewMs": 158.32,
+          "maxPreviewFrameGapMs": 50.1,
+          "commitMs": 160.28,
+          "filterMs": 53.65
+        },
+        {
+          "previewMs": 153.02,
+          "maxPreviewFrameGapMs": 49.9,
+          "commitMs": 141.44,
+          "filterMs": 52.74
+        },
+        {
+          "previewMs": 156.83,
+          "maxPreviewFrameGapMs": 49.9,
+          "commitMs": 143.34,
+          "filterMs": 60.75
+        }
+      ],
+      "medianPreviewMs": 156.83,
+      "medianMaxFrameGapMs": 49.9,
+      "medianCommitMs": 143.34,
+      "medianFilterMs": 53.65
+    },
+    "10000": {
+      "validCount": 9800,
+      "errorCount": 200,
+      "netAmount": 26760425000,
+      "trials": [
+        {
+          "previewMs": 266.56,
+          "maxPreviewFrameGapMs": 50,
+          "commitMs": 993.85,
+          "filterMs": 69.79
+        },
+        {
+          "previewMs": 261.41,
+          "maxPreviewFrameGapMs": 50,
+          "commitMs": 971.66,
+          "filterMs": 80
+        },
+        {
+          "previewMs": 260.71,
+          "maxPreviewFrameGapMs": 50,
+          "commitMs": 963.65,
+          "filterMs": 84.16
+        }
+      ],
+      "medianPreviewMs": 261.41,
+      "medianMaxFrameGapMs": 50,
+      "medianCommitMs": 971.66,
+      "medianFilterMs": 80
+    },
+    "50000": {
+      "validCount": 49000,
+      "errorCount": 1000,
+      "netAmount": 125407755000,
+      "trials": [
+        {
+          "previewMs": 889.94,
+          "maxPreviewFrameGapMs": 66.7,
+          "commitMs": 2722.77,
+          "filterMs": 69.89
+        },
+        {
+          "previewMs": 895.99,
+          "maxPreviewFrameGapMs": 66.7,
+          "commitMs": 2956.7,
+          "filterMs": 63.23
+        },
+        {
+          "previewMs": 915.67,
+          "maxPreviewFrameGapMs": 66.7,
+          "commitMs": 2891.46,
+          "filterMs": 65.27
+        }
+      ],
+      "medianPreviewMs": 895.99,
+      "medianMaxFrameGapMs": 66.7,
+      "medianCommitMs": 2891.46,
+      "medianFilterMs": 65.27
+    }
+  }
+}

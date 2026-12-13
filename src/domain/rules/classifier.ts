@@ -5,6 +5,11 @@ export interface RuleMatchResult {
   categoryId: string;
 }
 
+export interface CompiledRule {
+  rule: ClassificationRule;
+  needle: string;
+}
+
 export interface RetroactiveRulePreviewItem {
   transactionId: string;
   date: string;
@@ -27,21 +32,36 @@ export function sortRulesByPriority(
 ): ClassificationRule[] {
   return [...rules].sort((a, b) => {
     if (a.priority !== b.priority) return a.priority - b.priority;
-    return a.createdAt.localeCompare(b.createdAt);
+    return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
   });
 }
 
-export function matchTransactionByRules(
-  description: string,
-  rules: readonly ClassificationRule[]
-): RuleMatchResult | null {
-  const ordered = sortRulesByPriority(rules).filter((r) => r.enabled);
+export function prepareCompiledRules(rules: readonly ClassificationRule[]): CompiledRule[] {
+  const ordered = sortRulesByPriority(rules);
+  const compiled: CompiledRule[] = [];
   for (const rule of ordered) {
+    if (!rule.enabled) continue;
     const pattern = rule.pattern.trim();
     if (!pattern) continue;
+    compiled.push({
+      rule,
+      needle: rule.caseSensitive ? pattern : pattern.toLowerCase(),
+    });
+  }
+  return compiled;
+}
 
-    const haystack = rule.caseSensitive ? description : description.toLowerCase();
-    const needle = rule.caseSensitive ? pattern : pattern.toLowerCase();
+export function matchWithCompiledRules(
+  description: string,
+  compiledRules: readonly CompiledRule[],
+  preLoweredDescription?: string
+): RuleMatchResult | null {
+  if (compiledRules.length === 0) return null;
+  const lower = preLoweredDescription ?? description.toLowerCase();
+
+  for (let i = 0; i < compiledRules.length; i++) {
+    const { rule, needle } = compiledRules[i];
+    const haystack = rule.caseSensitive ? description : lower;
 
     let matched = false;
     if (rule.matchType === 'exact') {
@@ -62,6 +82,13 @@ export function matchTransactionByRules(
   return null;
 }
 
+export function matchTransactionByRules(
+  description: string,
+  rules: readonly ClassificationRule[]
+): RuleMatchResult | null {
+  return matchWithCompiledRules(description, prepareCompiledRules(rules));
+}
+
 /**
  * Computes which existing transactions would be updated by applying enabled rules retroactively.
  * Transactions whose categorySource === 'manual' are strictly preserved.
@@ -70,17 +97,19 @@ export function previewRetroactiveRules(
   transactions: readonly Transaction[],
   rules: readonly ClassificationRule[]
 ): RetroactiveRulePreview {
+  const compiled = prepareCompiledRules(rules);
   const affected: RetroactiveRulePreviewItem[] = [];
   let skippedManualCount = 0;
   let unchangedCount = 0;
 
-  for (const tx of transactions) {
+  for (let i = 0; i < transactions.length; i++) {
+    const tx = transactions[i];
     if (tx.categorySource === 'manual') {
       skippedManualCount++;
       continue;
     }
 
-    const match = matchTransactionByRules(tx.description, rules);
+    const match = matchWithCompiledRules(tx.description, compiled);
     if (!match || match.categoryId === tx.categoryId) {
       unchangedCount++;
       continue;

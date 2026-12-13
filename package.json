@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "benchmark:gen": "node scripts/generate-benchmark-csv.mjs",
+    "benchmark:run": "node scripts/run-benchmark.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",

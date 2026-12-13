@@ -12,15 +12,15 @@ import {
   XCircle,
 } from '@phosphor-icons/react';
 import {
-  parseAndNormalizeCsv,
   type AmountMappingMode,
   type ColumnMapping,
+  type CsvAnalysisResult,
   type CsvDelimiterOption,
 } from '../domain/csv/parser.ts';
+import { parseCsvAsync } from '../domain/csv/workerClient.ts';
 import type { DateFormatMode } from '../domain/csv/dateParser.ts';
 import type { ThousandSeparatorMode } from '../domain/csv/amountParser.ts';
 import {
-  computeFileHash,
   type DeduplicationPlan,
   type DuplicateResolutionAction,
 } from '../domain/dedup/fingerprint.ts';
@@ -75,6 +75,9 @@ export function ImportCsvPage({
   const [customMapping, setCustomMapping] = useState<ColumnMapping | undefined>(undefined);
   const [previewFilter, setPreviewFilter] = useState<PreviewFilter>('all');
   const [loadError, setLoadError] = useState<string>('');
+  const [analysis, setAnalysis] = useState<CsvAnalysisResult | null>(null);
+  const [isParsing, setIsParsing] = useState<boolean>(false);
+  const hashedForTextRef = useRef<string | null>(null);
 
   const [dedupPlan, setDedupPlan] = useState<DeduplicationPlan | null>(null);
   const [decisions, setDecisions] = useState<Record<string, DuplicateResolutionAction>>({});
@@ -97,15 +100,48 @@ export function ImportCsvPage({
     }
   }, [accounts, selectedAccountId]);
 
-  const analysis = useMemo(() => {
-    if (rawText === null) return null;
-    return parseAndNormalizeCsv(rawText, {
-      delimiter,
-      dateFormat,
-      thousandSeparator,
-      mapping: customMapping,
-      maxPreviewRows: 200,
-    });
+  // Run CSV parse & normalization off the main thread in Web Worker with cancellation on rapid changes
+  useEffect(() => {
+    if (rawText === null) {
+      setAnalysis(null);
+      setIsParsing(false);
+      hashedForTextRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    setIsParsing(true);
+    const needHash = hashedForTextRef.current !== rawText;
+
+    parseCsvAsync(
+      rawText,
+      {
+        delimiter,
+        dateFormat,
+        thousandSeparator,
+        mapping: customMapping,
+        maxPreviewRows: 200,
+      },
+      needHash
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setAnalysis(res.analysis);
+        if (res.fileHash) {
+          hashedForTextRef.current = rawText;
+          setFileHash(res.fileHash);
+        }
+        setIsParsing(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLoadError('Không thể phân tích nội dung CSV.');
+        setIsParsing(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [rawText, delimiter, dateFormat, thousandSeparator, customMapping]);
 
   // Compute deduplication preview whenever account, file, or parsed valid rows change
@@ -143,13 +179,13 @@ export function ImportCsvPage({
   async function loadCsvContent(name: string, text: string) {
     setLoadError('');
     setCommitBanner(null);
+    hashedForTextRef.current = null;
+    setFileHash('');
     setFileName(name);
     setRawText(text);
     setDelimiter('auto');
     setCustomMapping(undefined);
     setPreviewFilter('all');
-    const hash = await computeFileHash(text);
-    setFileHash(hash);
   }
 
   async function handleFileChange(file: File | undefined) {
@@ -498,6 +534,22 @@ export function ImportCsvPage({
         {loadError && (
           <div role="alert" className="rounded-lg border border-[#E7B7B5] bg-[#FCEEEE] p-3 text-sm text-[#9A332E]">
             {loadError}
+          </div>
+        )}
+
+        {(isParsing || isCommitting) && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="csv-progress-indicator"
+            className="flex items-center gap-3 rounded-lg border border-[#D6D3CB] bg-[#FAF9F6] p-3 text-xs font-medium text-[#1A1D1F]"
+          >
+            <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#1A1D1F] border-t-transparent" />
+            <span>
+              {isCommitting
+                ? `Đang lưu ${plannedSaveCount.toLocaleString('vi-VN')} giao dịch vào IndexedDB...`
+                : 'Đang đọc và chuẩn hóa tệp CSV trong luồng nền...'}
+            </span>
           </div>
         )}
       </div>

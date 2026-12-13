@@ -12,7 +12,8 @@ import {
   type DuplicateResolutionAction,
 } from '../domain/dedup/fingerprint.ts';
 import {
-  matchTransactionByRules,
+  matchWithCompiledRules,
+  prepareCompiledRules,
   previewRetroactiveRules,
   sortRulesByPriority,
 } from '../domain/rules/classifier.ts';
@@ -145,8 +146,10 @@ export async function commitImportBatch(
         });
 
         const rules = await database.rules.toArray();
+        const compiledRules = prepareCompiledRules(rules);
         const now = new Date().toISOString();
         const batchId = generateId('batch');
+        const batchShort = batchId.slice(-12);
 
         const rowsToSave: NormalizedCsvRow[] = plan.readyRows.map((item) => item.row);
         let duplicateSkippedCount = plan.autoSkippedRefDuplicates.length;
@@ -169,12 +172,14 @@ export async function commitImportBatch(
           }
         }
 
-        const transactionsToInsert: Transaction[] = rowsToSave.map((row) => {
+        const transactionsToInsert: Transaction[] = new Array(rowsToSave.length);
+        for (let i = 0; i < rowsToSave.length; i++) {
+          const row = rowsToSave[i];
           const normDesc = normalizeDescription(row.description);
-          const match = matchTransactionByRules(row.description, rules);
+          const match = matchWithCompiledRules(row.description, compiledRules);
           const matchedCategoryId = match ? match.categoryId : null;
-          return {
-            id: generateId('tx'),
+          transactionsToInsert[i] = {
+            id: `tx-${batchShort}-${i}`,
             accountId: input.accountId,
             date: row.date,
             description: row.description,
@@ -188,7 +193,7 @@ export async function commitImportBatch(
             createdAt: now,
             updatedAt: now,
           };
-        });
+        }
 
         const batch: ImportBatch = {
           id: batchId,

@@ -12,7 +12,7 @@ import {
   normalizeDescription,
 } from '../domain/dedup/fingerprint.ts';
 
-export const CURRENT_DB_SCHEMA_VERSION = 2;
+export const CURRENT_DB_SCHEMA_VERSION = 3;
 
 export interface SchemaMetadataRecord {
   key: string;
@@ -55,7 +55,6 @@ export class SoChiTieuDatabase extends Dexie {
           .table('transactions')
           .toCollection()
           .modify((record: Transaction) => {
-            // Preserve existing categoryId, categorySource (including 'manual'), and importBatchId
             if (!record.normalizedDescription && record.description) {
               record.normalizedDescription = normalizeDescription(record.description);
             }
@@ -75,6 +74,24 @@ export class SoChiTieuDatabase extends Dexie {
             }
           });
 
+        await tx.table('metadata').put({
+          key: 'schemaInfo',
+          value: { version: 2, upgradedAt: now },
+        });
+      });
+
+    // v3: Drop redundant unused secondary/compound indexes on transactions to optimize bulk IndexedDB writes
+    this.version(3)
+      .stores({
+        accounts: 'id, name, createdAt',
+        categories: 'id, name, kind',
+        transactions: 'id, accountId, importBatchId, referenceCode',
+        importBatches: 'id, accountId, fileHash, importedAt, [accountId+fileHash]',
+        rules: 'id, priority, enabled, categoryId',
+        metadata: 'key',
+      })
+      .upgrade(async (tx) => {
+        const now = new Date().toISOString();
         await tx.table('metadata').put({
           key: 'schemaInfo',
           value: { version: CURRENT_DB_SCHEMA_VERSION, upgradedAt: now },

@@ -240,7 +240,7 @@ describe('Phase 5: Backup, Validation, Atomic Restore & Schema Migration', () =>
     await upgraded.open();
 
     const schemaInfo = await upgraded.metadata.get('schemaInfo');
-    expect((schemaInfo?.value as { version: number }).version).toBe(2);
+    expect((schemaInfo?.value as { version: number }).version).toBe(3);
 
     const manualTx = await upgraded.transactions.get('v1-tx-manual');
     expect(manualTx).toMatchObject({

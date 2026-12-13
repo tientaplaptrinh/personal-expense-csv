@@ -9,3 +9,5 @@ blob-report/
 playwright/.cache/
 coverage/
 scratch/
+benchmarks/data/
+
