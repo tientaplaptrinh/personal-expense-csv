@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-ssr/
+*.local
+.playwright-mcp/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+coverage/
+scratch/
