@@ -3,8 +3,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
 const SCREENSHOT_DIR =
-  process.env.SCREENSHOT_DIR ??
-  'C:/Users/DELL INSPIRON 5515/.gemini/antigravity/brain/050570ba-f9cd-4e1b-a22b-31bf25783848/screenshots';
+  process.env.SCREENSHOT_DIR ?? path.resolve('test-results/screenshots');
 
 test.describe('Phase 1 — Dashboard mẫu & Responsive', () => {
   test('verifies empty state, demo mode two months against fixture totals, keyboard nav, and captures desktop & mobile screenshots', async ({

@@ -12,6 +12,7 @@ function resolveChromiumExecutable() {
     // fallback
   }
   const cache = path.join(os.homedir(), 'AppData', 'Local', 'ms-playwright');
+  if (!fs.existsSync(cache)) return undefined;
   const dirs = fs
     .readdirSync(cache)
     .filter((d) => d.startsWith('chromium-') && !d.includes('headless'))
