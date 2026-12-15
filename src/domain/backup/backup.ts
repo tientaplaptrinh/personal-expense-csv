@@ -1,24 +1,24 @@
+import { canPair, validPlan } from '../ledger.ts';
 import { isIsoDateString } from '../date.ts';
-import {
-  buildTransactionFingerprint,
-  normalizeDescription,
-} from '../dedup/fingerprint.ts';
+import { buildTransactionFingerprint, normalizeDescription } from '../dedup/fingerprint.ts';
 import type {
   Account,
+  Plan,
   Category,
   ClassificationRule,
   ImportBatch,
   Transaction,
 } from '../types.ts';
 
-export const BACKUP_SCHEMA_VERSION = 2;
-export const SUPPORTED_BACKUP_VERSIONS = new Set([1, 2]);
+export const BACKUP_SCHEMA_VERSION = 3;
+export const SUPPORTED_BACKUP_VERSIONS = new Set([1, 2, 3]);
 
 export interface AppBackupPayload {
   schemaVersion: number;
   exportedAt: string;
   appName: 'so-chi-tieu-csv';
   data: {
+    plans?: Plan[];
     accounts: Account[];
     categories: Category[];
     transactions: Transaction[];
@@ -28,6 +28,7 @@ export interface AppBackupPayload {
 }
 
 export interface BackupCounts {
+  plans?: number;
   accounts: number;
   categories: number;
   transactions: number;
@@ -36,8 +37,7 @@ export interface BackupCounts {
 }
 
 export type BackupValidationResult =
-  | { ok: true; payload: AppBackupPayload; counts: BackupCounts }
-  | { ok: false; errors: string[] };
+  { ok: true; payload: AppBackupPayload; counts: BackupCounts } | { ok: false; errors: string[] };
 
 export function createBackupPayload(data: AppBackupPayload['data']): AppBackupPayload {
   return {
@@ -45,6 +45,7 @@ export function createBackupPayload(data: AppBackupPayload['data']): AppBackupPa
     exportedAt: new Date().toISOString(),
     appName: 'so-chi-tieu-csv',
     data: {
+      plans: data.plans ?? [],
       accounts: data.accounts,
       categories: data.categories,
       transactions: data.transactions,
@@ -83,7 +84,7 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
     !SUPPORTED_BACKUP_VERSIONS.has(schemaVersion)
   ) {
     errors.push(
-      `Phiên bản schema không được hỗ trợ (${String(schemaVersion)}). Hỗ trợ: ${Array.from(SUPPORTED_BACKUP_VERSIONS).join(', ')}.`
+      `Phiên bản schema không được hỗ trợ (${String(schemaVersion)}). Hỗ trợ: ${Array.from(SUPPORTED_BACKUP_VERSIONS).join(', ')}.`,
     );
   }
 
@@ -97,7 +98,13 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
   }
 
   const data = parsed.data;
-  const requiredTables = ['accounts', 'categories', 'transactions', 'importBatches', 'rules'] as const;
+  const requiredTables = [
+    'accounts',
+    'categories',
+    'transactions',
+    'importBatches',
+    'rules',
+  ] as const;
   for (const key of requiredTables) {
     if (!Array.isArray(data[key])) {
       errors.push(`Trường "data.${key}" phải là một mảng.`);
@@ -125,10 +132,14 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       errors.push(`Trùng ID tài khoản: "${item.id}".`);
       return;
     }
+    if (item.openingBalance !== undefined && !Number.isSafeInteger(item.openingBalance)) {
+      errors.push('Số dư đầu kỳ không hợp lệ.');
+    }
     accountIds.add(item.id);
     accounts.push({
       id: item.id,
       name: item.name,
+      openingBalance: item.openingBalance as number | undefined,
       bankName: typeof item.bankName === 'string' ? item.bankName : undefined,
       accountMask: typeof item.accountMask === 'string' ? item.accountMask : undefined,
       createdAt: isNonEmptyString(item.createdAt) ? item.createdAt : new Date().toISOString(),
@@ -188,7 +199,9 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       return;
     }
     if (!accountIds.has(item.accountId)) {
-      errors.push(`importBatches[${idx}] ("${item.id}") tham chiếu tới tài khoản không tồn tại: "${item.accountId}".`);
+      errors.push(
+        `importBatches[${idx}] ("${item.id}") tham chiếu tới tài khoản không tồn tại: "${item.accountId}".`,
+      );
     }
     batchIds.add(item.id);
     importBatches.push({
@@ -238,7 +251,9 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       return;
     }
     if (!categoryIds.has(item.categoryId)) {
-      errors.push(`rules[${idx}] ("${item.id}") tham chiếu tới danh mục không tồn tại: "${item.categoryId}".`);
+      errors.push(
+        `rules[${idx}] ("${item.id}") tham chiếu tới danh mục không tồn tại: "${item.categoryId}".`,
+      );
     }
     ruleIds.add(item.id);
     rules.push({
@@ -269,10 +284,16 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       return;
     }
     if (!isIsoDateString(item.date)) {
-      errors.push(`transactions[${idx}] ("${item.id}"): ngày "${item.date}" không hợp lệ YYYY-MM-DD.`);
+      errors.push(
+        `transactions[${idx}] ("${item.id}"): ngày "${item.date}" không hợp lệ YYYY-MM-DD.`,
+      );
       return;
     }
-    if (typeof item.amount !== 'number' || !Number.isSafeInteger(item.amount) || item.amount === 0) {
+    if (
+      typeof item.amount !== 'number' ||
+      !Number.isSafeInteger(item.amount) ||
+      item.amount === 0
+    ) {
       errors.push(`transactions[${idx}] ("${item.id}"): số tiền phải là số nguyên an toàn khác 0.`);
       return;
     }
@@ -285,17 +306,25 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       return;
     }
     if (!accountIds.has(item.accountId)) {
-      errors.push(`transactions[${idx}] ("${item.id}") tham chiếu tới tài khoản thiếu: "${item.accountId}".`);
+      errors.push(
+        `transactions[${idx}] ("${item.id}") tham chiếu tới tài khoản thiếu: "${item.accountId}".`,
+      );
     }
     if (item.categoryId !== null && !categoryIds.has(item.categoryId)) {
-      errors.push(`transactions[${idx}] ("${item.id}") tham chiếu tới danh mục thiếu: "${item.categoryId}".`);
+      errors.push(
+        `transactions[${idx}] ("${item.id}") tham chiếu tới danh mục thiếu: "${item.categoryId}".`,
+      );
     }
     if (item.importBatchId !== undefined) {
       if (!isNonEmptyString(item.importBatchId) || !batchIds.has(item.importBatchId)) {
-        errors.push(`transactions[${idx}] ("${item.id}") tham chiếu tới lần nhập thiếu: "${String(item.importBatchId)}".`);
+        errors.push(
+          `transactions[${idx}] ("${item.id}") tham chiếu tới lần nhập thiếu: "${String(item.importBatchId)}".`,
+        );
       }
     }
 
+    if (item.transferPeer !== undefined && !isNonEmptyString(item.transferPeer))
+      errors.push('Mã ghép không hợp lệ.');
     txIds.add(item.id);
     const normDesc = isNonEmptyString(item.normalizedDescription)
       ? item.normalizedDescription
@@ -314,6 +343,7 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       description: item.description,
       normalizedDescription: normDesc,
       amount: item.amount,
+      transferPeer: item.transferPeer as string | undefined,
       categoryId: item.categoryId as string | null,
       categorySource: source,
       referenceCode: isNonEmptyString(item.referenceCode) ? item.referenceCode : undefined,
@@ -325,6 +355,27 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       updatedAt: isNonEmptyString(item.updatedAt) ? item.updatedAt : new Date().toISOString(),
     });
   });
+
+  const byId = new Map(transactions.map((t) => [t.id, t]));
+  for (const t of transactions) {
+    if (!t.transferPeer) continue;
+    const peer = byId.get(t.transferPeer);
+    if (!peer || peer.transferPeer !== t.id || !canPair(t, peer))
+      errors.push('Cặp chuyển nội bộ không hợp lệ.');
+  }
+  const plans: Plan[] = [];
+  const planIds = new Set<string>();
+  if (schemaVersion === 3 && !Array.isArray(data.plans)) errors.push('Thiếu bảng kế hoạch.');
+  if (Array.isArray(data.plans)) {
+    for (const p of data.plans) {
+      if (!isPlainObject(p) || !validPlan(p, categoryIds) || planIds.has(p.id)) {
+        errors.push('Kế hoạch bị trùng hoặc không hợp lệ.');
+        continue;
+      }
+      plans.push(p);
+      planIds.add(p.id);
+    }
+  }
 
   if (errors.length > 0) {
     return { ok: false, errors: errors.slice(0, 20) };
@@ -338,6 +389,7 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       appName: 'so-chi-tieu-csv',
       data: {
         accounts,
+        plans,
         categories,
         transactions,
         importBatches,
@@ -346,6 +398,7 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
     },
     counts: {
       accounts: accounts.length,
+      plans: plans.length,
       categories: categories.length,
       transactions: transactions.length,
       importBatches: importBatches.length,

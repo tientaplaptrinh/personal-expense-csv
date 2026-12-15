@@ -45,6 +45,7 @@ function useIsMobileViewport(): boolean {
 }
 
 interface TransactionsPageProps {
+  onEdit:(row:Transaction)=>void;
   filter: TransactionFilter;
   onChangeFilter: (next: TransactionFilter) => void;
   onResetFilter: () => void;
@@ -60,6 +61,7 @@ interface TransactionsPageProps {
 }
 
 export function TransactionsPage({
+  onEdit,
   filter,
   onChangeFilter,
   onResetFilter,
@@ -73,6 +75,10 @@ export function TransactionsPage({
   onGoImport,
   onToggleDemo,
 }: TransactionsPageProps) {
+  function editButton(tx:Transaction) {
+    return !isDemoMode && (!tx.importBatchId || tx.transferPeer) &&
+      <button className="link block" onClick={()=>onEdit(tx)}>{tx.transferPeer?'Chuyển nội bộ · Chi tiết':'Sửa'}</button>;
+  }
   const isMobile = useIsMobileViewport();
   const [subTab, setSubTab] = useState<'list' | 'rules'>('list');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -382,7 +388,7 @@ export function TransactionsPage({
                               {formatIsoDateDisplay(tx.date)}
                             </td>
                             <td className="px-4 py-3 font-medium text-[#1A1D1F] whitespace-pre-line [overflow-wrap:anywhere]">
-                              <div>{tx.description}</div>
+                              <div>{tx.description}</div>{editButton(tx)}
                               {tx.referenceCode && (
                                 <div className="font-mono-num mt-0.5 text-xs font-normal text-[#787D82]">
                                   Mã GD: {tx.referenceCode}
@@ -475,7 +481,7 @@ export function TransactionsPage({
                         </div>
                         <p className="whitespace-pre-line [overflow-wrap:anywhere] text-sm font-medium text-[#1A1D1F]">
                           {tx.description}
-                        </p>
+                        </p>{editButton(tx)}
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[#5C6166]">
                           {isDemoMode ? (
                             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E2DC] bg-[#F7F6F3] px-2.5 py-0.5 font-medium text-[#1A1D1F]">

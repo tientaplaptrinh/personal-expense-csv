@@ -47,7 +47,7 @@ test.describe('Phase 3 — IndexedDB persistence, deduplication & undo', () => {
     await expect(page.getByTestId('duplicate-file-warning')).toBeVisible();
 
     // Verify transaction count stays 5
-    await page.getByRole('button', { name: 'Giao dịch' }).click();
+    await page.getByRole('button', { name: 'Giao dịch', exact:true }).click();
     await expect(page.getByText('5 giao dịch')).toBeVisible();
 
     // Go back to Import CSV and Undo batch

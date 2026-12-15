@@ -1,3 +1,5 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../storage/db.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowCounterClockwise,
@@ -154,6 +156,7 @@ export function ImportCsvPage({
       return;
     }
 
+    setDedupPlan(null);
     prepareImportDedupPlan({
       accountId: selectedAccountId,
       fileHash,
@@ -177,6 +180,17 @@ export function ImportCsvPage({
   }, [analysis, selectedAccountId, fileHash, importBatches]);
 
   const activeMapping = analysis?.appliedMapping;
+  const presetKey = 'csv:' + JSON.stringify([selectedAccountId,analysis?.headers,analysis?.detectedDelimiter]);
+  const preset = useLiveQuery(async ()=>(await db.metadata.get(presetKey))?.value as
+    { mapping:ColumnMapping; dateFormat:DateFormatMode; thousandSeparator:ThousandSeparatorMode } | undefined,[presetKey]);
+  const [presetMessage,setPresetMessage]=useState('');
+  useEffect(()=>setPresetMessage(''),[presetKey,rawText]);
+  async function rememberMapping(){
+    try {
+      await db.metadata.put({key:presetKey,value:{mapping:activeMapping,dateFormat,thousandSeparator}});
+      setPresetMessage('Đã lưu mẫu trên thiết bị cho tài khoản và bộ cột này.');
+    }catch{setPresetMessage('Không lưu được mẫu.');}
+  }
 
   async function loadCsvContent(name: string, text: string, detectedRawBom = false) {
     setLoadError('');
@@ -207,7 +221,7 @@ export function ImportCsvPage({
 
   async function handleLoadSample(samplePath: string, sampleName: string) {
     try {
-      const res = await fetch(samplePath);
+      const res = await fetch(import.meta.env.BASE_URL + samplePath.replace(/^\//,''));
       if (!res.ok) throw new Error('HTTP error');
       const buffer = await res.arrayBuffer();
       const bytes = new Uint8Array(buffer);
@@ -603,6 +617,14 @@ export function ImportCsvPage({
                   </span>
                 </div>
 
+                {selectedAccountId && <div className="row">
+                  <button className="link" disabled={isParsing || !!analysis.mappingErrors.length} onClick={rememberMapping}>Lưu mẫu cho tài khoản</button>
+                  {preset && <button className="secondary" disabled={isParsing} onClick={()=>{
+                    setCustomMapping(preset.mapping);setDateFormat(preset.dateFormat);setThousandSeparator(preset.thousandSeparator);
+                    setPresetMessage('Đã áp dụng mẫu. Hãy kiểm tra bản xem trước trước khi nhập.');
+                  }}>Áp dụng mẫu đã lưu</button>}
+                  <span role="status" className="hint">{presetMessage}</span>
+                </div>}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="csv-delimiter" className="text-xs font-medium text-[#5C6166]">
@@ -1079,10 +1101,10 @@ export function ImportCsvPage({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <h3 className="text-sm font-semibold text-[#705100]">
-                            Nghi trùng giao dịch thiếu mã ({dedupPlan.suspectedDuplicates.length})
+                            Giao dịch có thể trùng ({dedupPlan.suspectedDuplicates.length})
                           </h3>
                           <p className="text-xs text-[#705100]">
-                            Trùng ngày, số tiền và mô tả chuẩn hóa. Chọn giữ lại nếu đây là hai giao dịch thật giống nhau.
+                            Đối chiếu ngày và số tiền. Giao dịch nhập tay có thể khác mô tả trên sao kê. Chọn bỏ qua nếu khoản này đã được ghi sổ.
                           </p>
                         </div>
                         <div className="flex gap-2">
@@ -1130,7 +1152,7 @@ export function ImportCsvPage({
                               </span>
                               <p className="mt-0.5 text-[#5C6166]">
                                 {item.matchKind === 'db_match'
-                                  ? 'Trùng với một giao dịch đã lưu trong tài khoản.'
+                                  ? 'Đối chiếu giao dịch đã lưu · ' + item.existing?.description
                                   : `Giống dòng #${item.matchedRowNumber} trong cùng tệp CSV (mặc định giữ lại).`}
                               </p>
                             </div>

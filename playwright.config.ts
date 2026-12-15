@@ -40,7 +40,7 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: 'http://127.0.0.1:4273',
     trace: 'on-first-retry',
     launchOptions: executablePath ? { executablePath } : undefined,
   },
@@ -51,8 +51,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm.cmd run preview -- --port 4173 --host 127.0.0.1',
-    url: 'http://127.0.0.1:4173',
+    command: 'npm run preview -- --port 4273 --host 127.0.0.1 --strictPort --bypass-lock',
+    url: 'http://127.0.0.1:4273',
     reuseExistingServer: !process.env.CI,
     timeout: 60000,
   },

@@ -53,7 +53,7 @@ export function exportTransactionsToCsv(
       ? categoryById.get(tx.categoryId) ?? UNCATEGORIZED_LABEL
       : UNCATEGORIZED_LABEL;
     const accountName = accountById.get(tx.accountId) ?? tx.accountId;
-    const directionLabel = tx.amount > 0 ? 'Thu' : 'Chi';
+    const directionLabel = tx.transferPeer ? 'Chuyển nội bộ' : tx.amount > 0 ? 'Thu' : 'Chi';
 
     return [
       sanitizeCsvFormulaCell(tx.date),

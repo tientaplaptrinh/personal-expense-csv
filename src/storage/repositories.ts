@@ -27,15 +27,18 @@ import type {
 import { db, ensureDefaultCategories, type SoChiTieuDatabase } from './db.ts';
 
 function generateId(prefix: string): string {
-  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
+  if (
+    typeof globalThis.crypto !== 'undefined' &&
+    typeof globalThis.crypto.randomUUID === 'function'
+  ) {
     return `${prefix}-${globalThis.crypto.randomUUID()}`;
   }
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export async function createAccount(
-  input: { name: string; bankName?: string; accountMask?: string },
-  database: SoChiTieuDatabase = db
+  input: { name: string; openingBalance?: number; bankName?: string; accountMask?: string },
+  database: SoChiTieuDatabase = db,
 ): Promise<Account> {
   const trimmedName = input.name.trim();
   if (!trimmedName) {
@@ -43,9 +46,11 @@ export async function createAccount(
   }
   await ensureDefaultCategories(database);
 
+  if (!Number.isSafeInteger(input.openingBalance ?? 0)) throw Error('Số dư không hợp lệ.');
   const account: Account = {
     id: generateId('acc'),
     name: trimmedName,
+    openingBalance: input.openingBalance,
     bankName: input.bankName?.trim() || undefined,
     accountMask: input.accountMask?.trim() || undefined,
     createdAt: new Date().toISOString(),
@@ -61,7 +66,7 @@ export async function prepareImportDedupPlan(
     fileHash: string;
     validRows: readonly NormalizedCsvRow[];
   },
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<DeduplicationPlan> {
   const { accountId, fileHash, validRows } = params;
   const [existingBatches, existingTransactions] = await Promise.all([
@@ -100,7 +105,7 @@ const inFlightCommits = new Set<string>();
 
 export async function commitImportBatch(
   input: CommitImportInput,
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<CommitImportResult> {
   const lockKey = `${database.name}:${input.accountId}:${input.fileHash}`;
   if (inFlightCommits.has(lockKey)) {
@@ -189,7 +194,12 @@ export async function commitImportBatch(
             categorySource: matchedCategoryId ? 'rule' : 'uncategorized',
             referenceCode: row.referenceCode,
             importBatchId: batchId,
-            fingerprint: buildTransactionFingerprint(input.accountId, row.date, row.amount, normDesc),
+            fingerprint: buildTransactionFingerprint(
+              input.accountId,
+              row.date,
+              row.amount,
+              normDesc,
+            ),
             createdAt: now,
             updatedAt: now,
           };
@@ -219,7 +229,7 @@ export async function commitImportBatch(
           savedCount: transactionsToInsert.length,
           duplicateSkippedCount,
         };
-      }
+      },
     );
   } finally {
     inFlightCommits.delete(lockKey);
@@ -228,19 +238,27 @@ export async function commitImportBatch(
 
 export async function getUndoBatchCount(
   batchId: string,
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<number> {
   return database.transactions.where('importBatchId').equals(batchId).count();
 }
 
 export async function undoImportBatch(
   batchId: string,
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<{ deletedTransactionCount: number }> {
   return database.transaction('rw', [database.transactions, database.importBatches], async () => {
     const batch = await database.importBatches.get(batchId);
     if (!batch) {
       throw new Error('Không tìm thấy lần nhập cần hoàn tác.');
+    }
+    const rows = await database.transactions.where('importBatchId').equals(batchId).toArray();
+    for (const row of rows) {
+      if (row.transferPeer)
+        await database.transactions.update(row.transferPeer, {
+          transferPeer: undefined,
+          updatedAt: new Date().toISOString(),
+        });
     }
     const deletedTransactionCount = await database.transactions
       .where('importBatchId')
@@ -254,7 +272,7 @@ export async function undoImportBatch(
 export async function updateTransactionCategory(
   transactionId: string,
   categoryId: string | null,
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<void> {
   await database.transactions.update(transactionId, {
     categoryId,
@@ -266,7 +284,7 @@ export async function updateTransactionCategory(
 export async function bulkUpdateTransactionsCategory(
   transactionIds: readonly string[],
   categoryId: string | null,
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<number> {
   const now = new Date().toISOString();
   const source = categoryId === null ? 'uncategorized' : 'manual';
@@ -291,7 +309,7 @@ export async function listCategories(database: SoChiTieuDatabase = db): Promise<
 
 export async function createCategory(
   input: { name: string; color?: string; kind?: 'expense' | 'income' | 'both' },
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<Category> {
   const name = input.name.trim();
   if (!name) {
@@ -317,7 +335,7 @@ export async function createRule(
     categoryId: string;
     priority?: number;
   },
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<ClassificationRule> {
   const pattern = input.pattern.trim();
   if (!pattern) {
@@ -348,23 +366,25 @@ export async function createRule(
 
 export async function updateRule(
   ruleId: string,
-  patch: Partial<Pick<ClassificationRule, 'name' | 'pattern' | 'matchType' | 'caseSensitive' | 'categoryId' | 'priority' | 'enabled'>>,
-  database: SoChiTieuDatabase = db
+  patch: Partial<
+    Pick<
+      ClassificationRule,
+      'name' | 'pattern' | 'matchType' | 'caseSensitive' | 'categoryId' | 'priority' | 'enabled'
+    >
+  >,
+  database: SoChiTieuDatabase = db,
 ): Promise<void> {
   await database.rules.update(ruleId, patch);
 }
 
-export async function deleteRule(
-  ruleId: string,
-  database: SoChiTieuDatabase = db
-): Promise<void> {
+export async function deleteRule(ruleId: string, database: SoChiTieuDatabase = db): Promise<void> {
   await database.rules.delete(ruleId);
 }
 
 export async function moveRulePriority(
   ruleId: string,
   direction: 'up' | 'down',
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<void> {
   await database.transaction('rw', database.rules, async () => {
     const ordered = sortRulesByPriority(await database.rules.toArray());
@@ -385,7 +405,7 @@ export async function moveRulePriority(
 }
 
 export async function applyRulesRetroactively(
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<{ updatedCount: number; skippedManualCount: number }> {
   return database.transaction('rw', [database.transactions, database.rules], async () => {
     const [transactions, rules] = await Promise.all([
@@ -412,29 +432,44 @@ export async function applyRulesRetroactively(
 }
 
 export async function exportBackupFromDb(
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<AppBackupPayload> {
   await ensureDefaultCategories(database);
-  const [accounts, categories, transactions, importBatches, rules] = await Promise.all([
-    database.accounts.toArray(),
-    database.categories.toArray(),
-    database.transactions.toArray(),
-    database.importBatches.toArray(),
-    database.rules.toArray(),
-  ]);
+  return database.transaction(
+    'r',
+    [
+      database.accounts,
+      database.categories,
+      database.transactions,
+      database.importBatches,
+      database.rules,
+      database.plans,
+    ],
+    async () => {
+      const [accounts, categories, transactions, importBatches, rules, plans] = await Promise.all([
+        database.accounts.toArray(),
+        database.categories.toArray(),
+        database.transactions.toArray(),
+        database.importBatches.toArray(),
+        database.rules.toArray(),
+        database.plans.toArray(),
+      ]);
 
-  return createBackupPayload({
-    accounts,
-    categories,
-    transactions,
-    importBatches,
-    rules,
-  });
+      return createBackupPayload({
+        accounts,
+        categories,
+        transactions,
+        importBatches,
+        rules,
+        plans,
+      });
+    },
+  );
 }
 
 export async function restoreBackupAtomically(
   payload: AppBackupPayload,
-  database: SoChiTieuDatabase = db
+  database: SoChiTieuDatabase = db,
 ): Promise<BackupCounts> {
   return database.transaction(
     'rw',
@@ -445,8 +480,13 @@ export async function restoreBackupAtomically(
       database.importBatches,
       database.rules,
       database.metadata,
+      database.plans,
     ],
     async () => {
+      await database.metadata.where('key').startsWith('csv:').delete();
+      await database.metadata.delete('lastExport');
+      await database.plans.clear();
+      if (payload.data.plans?.length) await database.plans.bulkAdd(payload.data.plans);
       await database.transactions.clear();
       await database.importBatches.clear();
       await database.rules.clear();
@@ -484,7 +524,8 @@ export async function restoreBackupAtomically(
         transactions: payload.data.transactions.length,
         importBatches: payload.data.importBatches.length,
         rules: payload.data.rules.length,
+        plans: payload.data.plans?.length ?? 0,
       };
-    }
+    },
   );
 }

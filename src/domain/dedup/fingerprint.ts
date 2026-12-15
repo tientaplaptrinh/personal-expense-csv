@@ -86,11 +86,13 @@ export function analyzeDuplicates(params: {
     };
   }
 
+  const manualRows = new Map<string, Transaction>();
   const existingByRef = new Map<string, Transaction>();
   const existingByFingerprint = new Map<string, Transaction>();
 
   for (const tx of existingTransactions) {
     if (tx.accountId !== accountId) continue;
+    if (!tx.importBatchId && !tx.referenceCode) manualRows.set(tx.date + ":" + tx.amount, tx);
     if (tx.referenceCode) {
       existingByRef.set(tx.referenceCode.trim(), tx);
     }
@@ -175,19 +177,24 @@ export function analyzeDuplicates(params: {
       }
 
       seenRefsInFile.set(ref, row);
+      const manual = manualRows.get(row.date + ":" + row.amount);
+      if (manual) {
+        suspectedDuplicates.push({ candidateKey, incoming: row, matchKind: 'db_match', existing: manual, action: 'keep' });
+        continue;
+      }
       readyRows.push({ candidateKey, row });
       continue;
     }
 
     // No referenceCode: check fingerprint against DB first, then intra-file
-    const dbMatch = existingByFingerprint.get(fp);
+    const dbMatch = existingByFingerprint.get(fp) ?? manualRows.get(row.date + ":" + row.amount);
     if (dbMatch) {
       suspectedDuplicates.push({
         candidateKey,
         incoming: row,
         matchKind: 'db_match',
         existing: dbMatch,
-        action: 'skip',
+        action: dbMatch.fingerprint === fp ? 'skip' : 'keep',
       });
       continue;
     }

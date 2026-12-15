@@ -18,7 +18,10 @@ import type {
 import { EmptyState } from './EmptyState.tsx';
 import { TransactionFilterBar } from './TransactionFilterBar.tsx';
 
+import { Trends } from './Trends.tsx';
+
 interface OverviewPageProps {
+  allRows: Transaction[];
   filter: TransactionFilter;
   onChangeFilter: (next: TransactionFilter) => void;
   onResetFilter: () => void;
@@ -35,6 +38,7 @@ interface OverviewPageProps {
 }
 
 export function OverviewPage({
+  allRows,
   filter,
   onChangeFilter,
   onResetFilter,
@@ -64,7 +68,7 @@ export function OverviewPage({
           <p className="mt-1 text-sm text-[#5C6166]">
             {isDemoMode
               ? 'Đang xem 30 giao dịch mẫu trải đều trong 3 tháng (bao gồm hoàn tiền dưới dạng thu).'
-              : 'Số liệu được tính trực tiếp theo phạm vi lọc từ dữ liệu IndexedDB cục bộ.'}
+              : 'Báo cáo theo bộ lọc, không tính các cặp chuyển nội bộ.'}
           </p>
         </div>
       </div>
@@ -91,7 +95,7 @@ export function OverviewPage({
           }
           description={
             allTransactionsCount === 0
-              ? 'Sổ chi tiêu cục bộ đang trống. Bạn có thể nhập file CSV sao kê ngân hàng hoặc bật dữ liệu mẫu để khám phá bảng tổng quan.'
+              ? 'Thêm giao dịch đầu tiên, nhập sao kê CSV hoặc xem thử sổ mẫu.'
               : 'Hãy thử nới lỏng điều kiện tìm kiếm, khoảng ngày hoặc danh mục.'
           }
           actionLabel={allTransactionsCount === 0 ? 'Đi tới Nhập CSV' : 'Xóa bộ lọc'}
@@ -166,6 +170,7 @@ export function OverviewPage({
             </article>
           </div>
 
+          <Trends rows={allRows} filter={filter} onChange={onChangeFilter}/>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="rounded-xl border border-[#E4E2DC] bg-white p-5 lg:col-span-7">
               <div className="flex items-center justify-between gap-3 border-b border-[#EFECE6] pb-4">
@@ -273,7 +278,7 @@ export function OverviewPage({
                           <p className="mt-0.5 text-xs text-[#787D82]">
                             <span className="font-mono-num">{formatIsoDateDisplay(tx.date)}</span>
                             {' · '}
-                            <span>{cat?.name ?? 'Chưa phân loại'}</span>
+                            <span>{tx.transferPeer ? 'Chuyển nội bộ' : cat?.name ?? 'Chưa phân loại'}</span>
                             {acc ? ` · ${acc.name}` : ''}
                           </p>
                         </div>

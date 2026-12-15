@@ -166,16 +166,16 @@ export function suggestColumnMapping(headers: readonly string[]): ColumnMapping 
 
   const descriptionColumn = findIndex(
     ['mo ta', 'noi dung', 'dien giai', 'description', 'details', 'memo', 'remark'],
-    ['mo ta', 'noi dung', 'dien giai', 'description', 'memo']
+    ['mo ta', 'noi dung', 'dien giai', 'description', 'memo', 'chi tiet giao dich', 'noi dung gd']
   );
 
   const debitColumn = findIndex(
-    ['ghi no', 'no', 'so tien chi', 'chi', 'debit', 'withdrawal', 'outflow'],
+    ['so tien ghi no', 'phat sinh no', 'so tien rut', 'tien ra', 'ghi no', 'no', 'so tien chi', 'chi', 'debit', 'withdrawal', 'outflow'],
     ['ghi no', 'debit', 'withdrawal']
   );
 
   const creditColumn = findIndex(
-    ['ghi co', 'co', 'so tien thu', 'credit', 'deposit', 'inflow'],
+    ['so tien ghi co', 'phat sinh co', 'so tien gui', 'tien vao', 'ghi co', 'co', 'so tien thu', 'credit', 'deposit', 'inflow'],
     ['ghi co', 'credit', 'deposit']
   );
 
@@ -190,7 +190,7 @@ export function suggestColumnMapping(headers: readonly string[]): ColumnMapping 
   );
 
   const referenceCodeColumn = findIndex(
-    ['ma giao dich', 'ma gd', 'so but toan', 'reference', 'ref', 'transaction id', 'tx id'],
+    ['so tham chieu', 'ma tham chieu', 'so giao dich', 'ma giao dich', 'ma gd', 'so but toan', 'reference', 'ref', 'transaction id', 'tx id'],
     ['ma giao dich', 'ma gd', 'reference', 'but toan']
   );
 

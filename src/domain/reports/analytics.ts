@@ -44,6 +44,8 @@ export function filterTransactions(
     } else if (categoryId && tx.categoryId !== categoryId) {
       continue;
     }
+    if (direction === 'transfer' && !tx.transferPeer) continue;
+    if (tx.transferPeer && (direction === 'income' || direction === 'expense')) continue;
     if (direction === 'income' && tx.amount <= 0) continue;
     if (direction === 'expense' && tx.amount >= 0) continue;
     if (query) {
@@ -94,6 +96,7 @@ export function computeFinancialSummary(
 
   for (let i = 0; i < transactions.length; i++) {
     const tx = transactions[i];
+    if (tx.transferPeer) continue;
     if (tx.amount > 0) {
       totalIncome += tx.amount;
       incomeCount += 1;

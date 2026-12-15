@@ -164,7 +164,8 @@ export function TransactionFilterBar({
             }
             className="min-h-[38px] rounded-lg border border-[#D6D3CB] bg-white px-2.5 py-1.5 text-sm text-[#1A1D1F]"
           >
-            <option value="all">Thu & Chi</option>
+            <option value="all">Tất cả dòng tiền</option>
+            <option value="transfer">Chuyển nội bộ</option>
             <option value="income">Chỉ khoản thu (+)</option>
             <option value="expense">Chỉ khoản chi (-)</option>
           </select>

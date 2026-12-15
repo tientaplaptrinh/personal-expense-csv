@@ -5,6 +5,7 @@ export type CategorySource = 'default' | 'rule' | 'manual' | 'uncategorized';
 export interface Account {
   id: string;
   name: string;
+  openingBalance?: number;
   bankName?: string;
   accountMask?: string;
   createdAt: string;
@@ -30,6 +31,7 @@ export interface Transaction {
   categoryId: string | null;
   categorySource: CategorySource;
   referenceCode?: string;
+  transferPeer?: string;
   importBatchId?: string;
   fingerprint: string;
   createdAt: string;
@@ -89,7 +91,12 @@ export interface TransactionFilter {
   dateTo?: string;
   accountId?: string;
   categoryId?: string; // 'all' | 'uncategorized' | category.id
-  direction?: 'all' | 'income' | 'expense';
+  direction?: 'all' | 'income' | 'expense' | 'transfer';
   sortBy?: 'date' | 'amount';
   sortOrder?: 'asc' | 'desc';
 }
+
+export type Plan =
+  | { id: string; kind: 'budget'; month: string; categoryId: string; amount: number }
+  | { id: string; kind: 'goal' | 'borrow' | 'lend'; name: string; due: string; amount: number; paid: number }
+  | { id: string; kind: 'bill' | 'salary'; name: string; due: string; amount: number; day: number };

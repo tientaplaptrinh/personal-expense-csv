@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
+  Plan,
   Account,
   Category,
   ClassificationRule,
@@ -12,7 +13,7 @@ import {
   normalizeDescription,
 } from '../domain/dedup/fingerprint.ts';
 
-export const CURRENT_DB_SCHEMA_VERSION = 3;
+export const CURRENT_DB_SCHEMA_VERSION = 4;
 
 export interface SchemaMetadataRecord {
   key: string;
@@ -20,6 +21,7 @@ export interface SchemaMetadataRecord {
 }
 
 export class SoChiTieuDatabase extends Dexie {
+  plans!: Table<Plan, string>;
   accounts!: Table<Account, string>;
   categories!: Table<Category, string>;
   transactions!: Table<Transaction, string>;
@@ -94,9 +96,15 @@ export class SoChiTieuDatabase extends Dexie {
         const now = new Date().toISOString();
         await tx.table('metadata').put({
           key: 'schemaInfo',
-          value: { version: CURRENT_DB_SCHEMA_VERSION, upgradedAt: now },
+          value: { version: 3, upgradedAt: now },
         });
       });
+
+    this.version(4).stores({ plans: 'id, kind' }).upgrade(async tx => {
+      await tx.table('metadata').put({
+        key: 'schemaInfo', value: { version: 4, upgradedAt: new Date().toISOString() }
+      });
+    });
   }
 }
 

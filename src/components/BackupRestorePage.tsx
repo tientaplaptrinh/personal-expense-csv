@@ -1,3 +1,7 @@
+import { encryptBackup, openBackup } from '../domain/backup/encryption.ts';
+import { useAction } from './Ledger.tsx';
+import { db } from '../storage/db.ts';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useRef, useState } from 'react';
 import {
   CheckCircle,
@@ -27,6 +31,12 @@ export function BackupRestorePage({
   currentCounts,
   onRestored,
 }: BackupRestorePageProps) {
+  const [restorePassword,setRestorePassword]=useState('');
+  const [password,setPassword]=useState('');
+  const [confirm,setConfirm]=useState('');
+  const {run,busy,alert}=useAction();
+  const last=useLiveQuery(()=>db.metadata.get('lastExport'),[]);
+  const selection=useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFileName, setSelectedFileName] = useState('');
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
@@ -44,16 +54,19 @@ export function BackupRestorePage({
   async function handleExportJson() {
     setBanner(null);
     const payload = await exportBackupFromDb();
-    const json = JSON.stringify(payload, null, 2);
+    if(password!==confirm) throw Error('Mật khẩu xác nhận chưa khớp.');
+    const raw=JSON.stringify(payload,null,2);
+    const json = password ? await encryptBackup(raw,password) : raw;
     const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `so-chi-tieu-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `so-chi-tieu-backup-${password?'encrypted-':''}${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    await db.metadata.put({key:'lastExport',value:Date.now()});
     setBanner({
       kind: 'success',
       message: `Đã xuất bản sao lưu JSON (schema v${payload.schemaVersion}) gồm ${payload.data.transactions.length} giao dịch.`,
@@ -66,9 +79,12 @@ export function BackupRestorePage({
     setValidationErrors([]);
     setPendingRestore(null);
     setSelectedFileName(file.name);
+    const id=++selection.current;
+    if(fileInputRef.current) fileInputRef.current.value='';
 
     try {
-      const text = await file.text();
+      const text = await openBackup(await file.text(),restorePassword);
+      if(id!==selection.current) return;
       const result = validateBackupJson(text);
       if (!result.ok) {
         setValidationErrors(result.errors);
@@ -78,8 +94,8 @@ export function BackupRestorePage({
           counts: result.counts,
         });
       }
-    } catch {
-      setValidationErrors(['Không thể đọc tệp sao lưu đã chọn.']);
+    } catch (e) {
+      if(id===selection.current) setValidationErrors([e instanceof Error?e.message:'Không thể đọc tệp sao lưu đã chọn.']);
     }
   }
 
@@ -180,11 +196,21 @@ export function BackupRestorePage({
               <dt className="text-[#787D82]">Lần nhập</dt>
               <dd className="font-mono-num text-sm font-semibold">{currentCounts.importBatches}</dd>
             </div>
+            <div><dt>Kế hoạch</dt><dd>{currentCounts.plans??0}</dd></div>
           </dl>
+          <p className="hint">{last && typeof last.value==='number'?'Lần yêu cầu xuất gần nhất · '+new Date(last.value).toLocaleString('vi-VN'):'Chưa xuất bản sao trên thiết bị này.'}</p>
+          <label className="lock-field">Mật khẩu mã hóa khi xuất (tùy chọn)
+            <input type="password" autoComplete="new-password" value={password} onChange={e=>{setPassword(e.target.value);setConfirm('')}}/>
+          </label>
+          {password && <label className="lock-field">Xác nhận mật khẩu
+            <input type="password" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)}/>
+          </label>}
+          <p className="hint">{password?'Tối thiểu 10 ký tự. Không thể khôi phục mật khẩu nếu quên.':'Để trống để xuất JSON không mã hóa.'}</p>
+          {alert}
 
           <button
             type="button"
-            onClick={() => void handleExportJson()}
+            disabled={busy} onClick={() => void run(handleExportJson)}
             data-testid="export-backup-btn"
             className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg bg-[#17191C] px-4 py-2 text-sm font-medium text-white hover:bg-[#2C3035]"
           >
@@ -204,6 +230,9 @@ export function BackupRestorePage({
             </p>
           </div>
 
+          <label className="lock-field">Mật khẩu khôi phục (nếu có)
+            <input type="password" autoComplete="off" value={restorePassword} onChange={e=>{setRestorePassword(e.target.value);selection.current++;setPendingRestore(null)}}/>
+          </label>
           <div className="flex flex-wrap items-center gap-3">
             <label
               htmlFor="backup-file-input"
@@ -263,7 +292,7 @@ export function BackupRestorePage({
                   <strong>{pendingRestore.counts.transactions}</strong> giao dịch ·{' '}
                   <strong>{pendingRestore.counts.categories}</strong> danh mục ·{' '}
                   <strong>{pendingRestore.counts.rules}</strong> quy tắc ·{' '}
-                  <strong>{pendingRestore.counts.importBatches}</strong> lần nhập.
+                  <strong>{pendingRestore.counts.importBatches}</strong> lần nhập · {pendingRestore.counts.plans??0} kế hoạch.
                 </p>
               </div>
 
