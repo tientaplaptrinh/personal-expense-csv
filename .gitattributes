@@ -1,0 +1,3 @@
+# These samples deliberately exercise both newline conventions on every OS.
+public/samples/*.csv text eol=lf
+public/samples/saoke-kieu-a.csv text eol=crlf
